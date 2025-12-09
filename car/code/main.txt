@@ -1,0 +1,173 @@
+#include <IRremote.h>
+
+const int BUZZER_PIN = 7;
+
+const int TAIL_LEFT_PIN  = 11;
+const int TAIL_RIGHT_PIN = 12;
+
+const int RGB_RED_PIN   = 8;
+const int RGB_BLUE_PIN  = 9;
+const int RGB_GREEN_PIN = 10;
+
+const int TRIG_PIN = 3;
+const int ECHO_PIN = 2;
+
+const int SOIL_PIN     = A0;
+const int SOIL_LED_ON  = 4;
+const int SOIL_LED_OFF = 5;
+
+const int LDR_PIN     = A1;
+const int LDR_LED_PIN = 6;
+
+const int IR_PIN = 13;
+IRrecv irrecv(IR_PIN);
+decode_results results;
+
+int ldrThreshold  = 500;
+int soilThreshold = 500;
+
+unsigned long lastBlinkMillis = 0;
+unsigned long lastWiperMillis = 0;
+
+const unsigned long blinkInterval = 500;
+const unsigned long wiperInterval = 200;
+const unsigned long irHoldTimeout = 350;
+
+bool leftTurn = false;
+bool rightTurn = false;
+bool wiperOn = false;
+bool windowClosed = true;
+bool brakeOn = false;
+bool headlightsOn = false;
+bool reverseOn = false;
+
+unsigned long lastRawButton = 0;
+unsigned long lastReceivedAt = 0;
+unsigned long currentButton = 0;
+
+unsigned long CODE_0 = 0xFF6897;
+unsigned long CODE_1 = 0xFF30CF;
+unsigned long CODE_2 = 0xFF18E7;
+unsigned long CODE_3 = 0xFF7A85;
+unsigned long CODE_4 = 0xFF10EF;
+unsigned long CODE_5 = 0xFF38C7;
+unsigned long CODE_6 = 0xFF5AA5;
+unsigned long CODE_7 = 0xFF42BD;
+unsigned long CODE_8 = 0xFF4AB5;
+
+void setRGB(bool r, bool g, bool b) {
+  digitalWrite(RGB_RED_PIN,   r);
+  digitalWrite(RGB_GREEN_PIN, g);
+  digitalWrite(RGB_BLUE_PIN,  b);
+}
+
+long getDistanceCm() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+  long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+  if (duration == 0) return 500;
+  return duration / 58;
+}
+
+void updateParkingSensor() {
+  long d = getDistanceCm();
+  if (d > 300) setRGB(false,false,false);
+  else if (d > 30) setRGB(false,true,false);
+  else if (d > 15) setRGB(true,true,false);
+  else setRGB(true,false,false);
+}
+
+void updateLDR() {
+  int v = analogRead(LDR_PIN);
+  digitalWrite(LDR_LED_PIN, v < ldrThreshold);
+}
+
+void updateSoil() {
+  int v = analogRead(SOIL_PIN);
+  digitalWrite(SOIL_LED_ON,  v < soilThreshold);
+  digitalWrite(SOIL_LED_OFF, v >= soilThreshold);
+}
+
+void handleButton(unsigned long code) {
+  if (code == CODE_1) { leftTurn = !leftTurn; rightTurn = false; }
+  else if (code == CODE_3) { rightTurn = !rightTurn; leftTurn = false; }
+  else if (code == CODE_2) wiperOn = !wiperOn;
+  else if (code == CODE_4) windowClosed = true;
+  else if (code == CODE_5) windowClosed = false;
+}
+
+void processIR(unsigned long code) {
+  if (code == 0xFFFFFFFF) return;
+  lastRawButton = code;
+  lastReceivedAt = millis();
+  handleButton(code);
+  currentButton = code;
+}
+
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(TAIL_LEFT_PIN, OUTPUT);
+  pinMode(TAIL_RIGHT_PIN, OUTPUT);
+
+  pinMode(RGB_RED_PIN, OUTPUT);
+  pinMode(RGB_GREEN_PIN, OUTPUT);
+  pinMode(RGB_BLUE_PIN, OUTPUT);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  pinMode(SOIL_LED_ON, OUTPUT);
+  pinMode(SOIL_LED_OFF, OUTPUT);
+  pinMode(LDR_LED_PIN, OUTPUT);
+
+  irrecv.enableIRIn();
+}
+
+void loop() {
+  if (irrecv.decode(&results)) {
+    processIR(results.value);
+    irrecv.resume();
+  }
+
+  unsigned long now = millis();
+  bool isHold = (now - lastReceivedAt) <= irHoldTimeout;
+
+  if (isHold && lastRawButton == CODE_0) tone(BUZZER_PIN, 1000);
+  else noTone(BUZZER_PIN);
+
+  reverseOn    = isHold && lastRawButton == CODE_6;
+  brakeOn      = isHold && lastRawButton == CODE_7;
+  headlightsOn = isHold && lastRawButton == CODE_8;
+
+  bool isDark = analogRead(LDR_PIN) < ldrThreshold;
+
+  if (leftTurn || rightTurn) {
+    if (now - lastBlinkMillis > blinkInterval) {
+      lastBlinkMillis = now;
+      if (leftTurn)  digitalWrite(TAIL_LEFT_PIN,  !digitalRead(TAIL_LEFT_PIN));
+      if (rightTurn) digitalWrite(TAIL_RIGHT_PIN, !digitalRead(TAIL_RIGHT_PIN));
+    }
+  } else {
+    digitalWrite(TAIL_LEFT_PIN,  brakeOn || headlightsOn || isDark);
+    digitalWrite(TAIL_RIGHT_PIN, brakeOn || headlightsOn || isDark);
+  }
+
+  if (wiperOn) {
+    if (now - lastWiperMillis > wiperInterval) {
+      lastWiperMillis = now;
+      digitalWrite(RGB_BLUE_PIN, !digitalRead(RGB_BLUE_PIN));
+    }
+  } else digitalWrite(RGB_BLUE_PIN, LOW);
+
+  digitalWrite(RGB_GREEN_PIN, windowClosed);
+  digitalWrite(RGB_RED_PIN,   !windowClosed);
+
+  updateParkingSensor();
+  updateLDR();
+  updateSoil();
+}

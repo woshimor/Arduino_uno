@@ -1,0 +1,112 @@
+const int L_back_1  = 12;
+const int L_back_2  = 13;
+const int R_back_1  = 4;
+const int R_back_2  = 5;
+const int L_front_1 = 10;
+const int L_front_2 = 11;
+const int R_front_1 = 6;
+const int R_front_2 = 7;
+
+const int left_LED  = 3;
+const int right_LED = 2;
+
+bool leftSignal  = false;
+bool rightSignal = false;
+
+unsigned long prevTurn = 0;
+
+const int DIR_L = 1;
+const int DIR_R = -1;
+
+void driveMotor(int pin1, int pin2, int dir) {
+  if (dir == 1) {
+    digitalWrite(pin1, HIGH);
+    digitalWrite(pin2, LOW);
+  } else if (dir == -1) {
+    digitalWrite(pin1, LOW);
+    digitalWrite(pin2, HIGH);
+  } else {
+    digitalWrite(pin1, LOW);
+    digitalWrite(pin2, LOW);
+  }
+}
+
+void stopAll() {
+  driveMotor(L_back_1,  L_back_2,  0);
+  driveMotor(R_back_1,  R_back_2,  0);
+  driveMotor(L_front_1, L_front_2, 0);
+  driveMotor(R_front_1, R_front_2, 0);
+  leftSignal = rightSignal = false;
+  digitalWrite(left_LED, LOW);
+  digitalWrite(right_LED, LOW);
+}
+
+void moveForward() {
+  driveMotor(L_back_1,  L_back_2,  DIR_L);
+  driveMotor(L_front_1, L_front_2, DIR_L);
+  driveMotor(R_back_1,  R_back_2,  DIR_R);
+  driveMotor(R_front_1, R_front_2, DIR_R);
+}
+
+void moveBackward() {
+  driveMotor(L_back_1,  L_back_2,  -DIR_L);
+  driveMotor(L_front_1, L_front_2, -DIR_L);
+  driveMotor(R_back_1,  R_back_2,  -DIR_R);
+  driveMotor(R_front_1, R_front_2, -DIR_R);
+
+  leftSignal  = true;
+  rightSignal = true;
+}
+
+void turnLeft() {
+  leftSignal = true;
+  driveMotor(L_back_1,  L_back_2,  -DIR_L);
+  driveMotor(L_front_1, L_front_2, -DIR_L);
+  driveMotor(R_back_1,  R_back_2,  DIR_R);
+  driveMotor(R_front_1, R_front_2, DIR_R);
+}
+
+void turnRight() {
+  rightSignal = true;
+  driveMotor(R_back_1,  R_back_2,  -DIR_R);
+  driveMotor(R_front_1, R_front_2, -DIR_R);
+  driveMotor(L_back_1,  L_back_2,  DIR_L);
+  driveMotor(L_front_1, L_front_2, DIR_L);
+}
+
+void setup() {
+  Serial.begin(9600);
+
+  int pins[] = {
+    L_back_1, L_back_2,
+    R_back_1, R_back_2,
+    L_front_1, L_front_2,
+    R_front_1, R_front_2,
+    left_LED, right_LED
+  };
+
+  for (int i = 0; i < 10; i++) pinMode(pins[i], OUTPUT);
+
+  stopAll();
+}
+
+void loop() {
+  if (Serial.available()) {
+    char cmd = toupper(Serial.read());
+    stopAll();
+
+    switch (cmd) {
+      case 'W': moveForward();  break;
+      case 'S': moveBackward(); break;
+      case 'A': turnLeft();     break;
+      case 'D': turnRight();    break;
+      case 'X': stopAll();      break;
+    }
+  }
+
+  if (millis() - prevTurn >= 400) {
+    prevTurn = millis();
+    digitalWrite(left_LED,  leftSignal  ? !digitalRead(left_LED)  : LOW);
+    digitalWrite(right_LED, rightSignal ? !digitalRead(right_LED) : LOW);
+  }
+}
