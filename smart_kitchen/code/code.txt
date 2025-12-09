@@ -1,0 +1,168 @@
+#include <Servo.h>
+const int PIN_PIR      = 12;
+const int PIN_SHOCK    = 13;
+const int PIN_LDR      = A0;
+const int PIN_TEMP     = A1;
+const int PIN_GAS      = A2;
+const int PIN_SOIL     = A4;
+const int PIN_TRIG     = 8;
+const int PIN_ECHO     = 9;
+
+const int PIN_BUZZER   = 7;
+const int PIN_LIGHT    = 5;
+const int PIN_RELAY    = 6;
+
+const int PIN_CURTAIN_SERVO = 10;
+const int PIN_WINDOW_SERVO  = 11;
+
+Servo curtainServo;
+Servo windowServo;
+
+const int   GAS_LIMIT        = 400;
+const float FIRE_TEMP_LIMIT  = 50.0;
+const int   WATER_LIMIT      = 600;
+const int   LIGHT_LOW        = 300;
+const int   LIGHT_HIGH       = 600;
+const unsigned long LIGHT_AUTO_OFF = 30000UL;
+
+bool isLightActive = false;
+bool securityMode  = false;
+unsigned long lastPirTime = 0;
+
+float getTempC() {
+  float val = analogRead(PIN_TEMP) * (5.0 / 1023.0);
+  return (val - 0.5) * 100.0;
+}
+
+int getGas()       { return analogRead(PIN_GAS); }
+int getLight()     { return analogRead(PIN_LDR); }
+int getSoil()      { return analogRead(PIN_SOIL); }
+bool shock()       { return digitalRead(PIN_SHOCK); }
+
+long getDistance() {
+  digitalWrite(PIN_TRIG, LOW); delayMicroseconds(2);
+  digitalWrite(PIN_TRIG, HIGH); delayMicroseconds(10);
+  digitalWrite(PIN_TRIG, LOW);
+
+  long duration = pulseIn(PIN_ECHO, HIGH, 20000);
+  return duration * 0.034 / 2;
+}
+
+void buzzer(bool state)  { digitalWrite(PIN_BUZZER, state); }
+void light(bool state)   { digitalWrite(PIN_LIGHT, state); isLightActive = state; }
+void relay(bool state)   { digitalWrite(PIN_RELAY, state); }
+
+void curtainsOpen()  { curtainServo.write(90); }
+void curtainsClose() { curtainServo.write(0); }
+void windowOpen()    { windowServo.write(90); }
+void windowClose()   { windowServo.write(0); }
+
+
+void checkGas() {
+  if (getGas() > GAS_LIMIT) {
+    buzzer(true);
+    windowOpen();
+    relay(true);
+  } else {
+    buzzer(false);
+    windowClose();
+    relay(false);
+  }
+}
+
+void checkFire() {
+  float t = getTempC();
+  if (t > FIRE_TEMP_LIMIT || getGas() > GAS_LIMIT + 200) {
+    buzzer(true);
+    windowOpen();
+    relay(true);
+  }
+}
+
+void checkWater() {
+  if (getSoil() > WATER_LIMIT) {
+    buzzer(true);
+    light(false);
+    curtainsClose();
+    windowClose();
+    relay(false);
+  }
+}
+
+void autoCurtains() {
+  int lightLvl = getLight();
+  if (lightLvl > LIGHT_HIGH)      curtainsClose();
+  else if (lightLvl < LIGHT_LOW)  curtainsOpen();
+}
+
+void autoLight() {
+  int lightLvl = getLight();
+  bool motion  = digitalRead(PIN_PIR);
+
+  if (lightLvl < LIGHT_LOW) {
+    if (motion) {
+      light(true);
+      lastPirTime = millis();
+    } else if (isLightActive && millis() - lastPirTime > LIGHT_AUTO_OFF) {
+      light(false);
+    }
+  } else {
+    light(false);
+  }
+}
+
+void securityModeCheck() {
+  if (!securityMode) return;
+
+  if (digitalRead(PIN_PIR)) {
+    buzzer(true);
+    light(true);
+  }
+}
+
+void ultrasonicLighting() {
+  long d = getDistance();
+  if (d > 0 && d < 100) light(true);
+}
+
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(PIN_PIR, INPUT);
+  pinMode(PIN_SHOCK, INPUT);
+  pinMode(PIN_LDR, INPUT);
+  pinMode(PIN_TEMP, INPUT);
+  pinMode(PIN_GAS, INPUT);
+  pinMode(PIN_SOIL, INPUT);
+
+  pinMode(PIN_RELAY, OUTPUT);
+  pinMode(PIN_LIGHT, OUTPUT);
+  pinMode(PIN_BUZZER, OUTPUT);
+
+  pinMode(PIN_TRIG, OUTPUT);
+  pinMode(PIN_ECHO, INPUT);
+
+  curtainServo.attach(PIN_CURTAIN_SERVO);
+  windowServo.attach(PIN_WINDOW_SERVO);
+
+  curtainsOpen();
+  windowClose();
+  buzzer(false);
+  relay(false);
+  light(false);
+
+  securityMode = false;
+}
+
+void loop() {
+  checkWater();
+  checkFire();
+  checkGas();
+
+  securityModeCheck();
+  autoCurtains();
+  autoLight();
+  ultrasonicLighting();
+
+  delay(100);
+}
